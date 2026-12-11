@@ -16,3 +16,7 @@ services:
         sync: false
       - key: SENDGRID_FROM
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SEED_OWNER_EMAIL
+        sync: false

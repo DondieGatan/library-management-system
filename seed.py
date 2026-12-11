@@ -5,6 +5,8 @@ something to actually resolve), a few members, and a couple of loans
 (one deliberately overdue, so the dashboard's overdue highlighting has
 something to show). Safe to re-run: no-ops once any user exists.
 """
+import os
+import re
 import sys
 from datetime import date, timedelta
 
@@ -13,6 +15,16 @@ from werkzeug.security import generate_password_hash
 import database as db
 
 DEMO_PASSWORD = "password123"
+DEMO_OWNER_EMAIL = "owner@library.demo"
+
+
+def owner_email():
+    """The seeded owner's email. Set SEED_OWNER_EMAIL (e.g. as a Render env
+    var) to a real address so "forgot password" for the owner account lands
+    in a real inbox, without committing that address to the repo. Anything
+    that doesn't look like an email falls back to the demo address."""
+    value = os.environ.get("SEED_OWNER_EMAIL", "").strip().lower()
+    return value if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value) else DEMO_OWNER_EMAIL
 
 BOOKS = [
     ("The Hobbit", "J.R.R. Tolkien", "9780547928227", "Fantasy", 3),
@@ -45,8 +57,9 @@ def main():
     # First user becomes owner automatically (see database.create_user).
     # Demo emails aren't real inboxes, so a live "forgot password" attempt
     # against one of these accounts will generate a code but nobody will
-    # ever receive it -- that's expected for a seeded demo account.
-    db.create_user("owner", generate_password_hash(DEMO_PASSWORD), email="owner@library.demo")
+    # ever receive it -- that's expected for a seeded demo account. The
+    # owner is the exception when SEED_OWNER_EMAIL is set (see owner_email).
+    db.create_user("owner", generate_password_hash(DEMO_PASSWORD), email=owner_email())
     db.create_user("admin", generate_password_hash(DEMO_PASSWORD), role="admin", email="admin@library.demo")
     db.create_user("member", generate_password_hash(DEMO_PASSWORD), role="member", email="member@library.demo")
 
