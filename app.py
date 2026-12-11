@@ -51,17 +51,12 @@ def health():
 
 SENDGRID_API_KEY = os.environ.get('SENDGRID_API_KEY')
 SENDGRID_FROM = os.environ.get('SENDGRID_FROM')
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY')
+RESEND_FROM = os.environ.get('RESEND_FROM', 'onboarding@resend.dev')
 RESET_CODE_TTL_MINUTES = 10
 
 
-def send_email(to: str, subject: str, html: str) -> bool:
-    """Send an email via SendGrid's HTTP API. Returns False (and logs a
-    warning instead of raising) when SendGrid isn't configured -- e.g. in
-    local dev without a key set -- so callers can fire-and-forget without
-    every environment needing real email delivery."""
-    if not SENDGRID_API_KEY or not SENDGRID_FROM:
-        logger.warning('SendGrid is not configured; skipping email to %s', to)
-        return False
+def _send_via_sendgrid(to: str, subject: str, html: str) -> bool:
     response = requests.post(
         'https://api.sendgrid.com/v3/mail/send',
         headers={'Authorization': f'Bearer {SENDGRID_API_KEY}'},
@@ -76,6 +71,42 @@ def send_email(to: str, subject: str, html: str) -> bool:
     if not response.ok:
         logger.error('SendGrid email to %s failed: %s %s', to, response.status_code, response.text)
     return response.ok
+
+
+def _send_via_resend(to: str, subject: str, html: str) -> bool:
+    try:
+        response = requests.post(
+            'https://api.resend.com/emails',
+            headers={'Authorization': f'Bearer {RESEND_API_KEY}'},
+            json={'from': RESEND_FROM, 'to': [to], 'subject': subject, 'html': html},
+            timeout=10,
+        )
+    except requests.RequestException as exc:
+        logger.error('Resend email to %s failed: %s', to, exc)
+        return False
+    if not response.ok:
+        logger.error('Resend email to %s failed: %s %s', to, response.status_code, response.text)
+    return response.ok
+
+
+def send_email(to: str, subject: str, html: str) -> bool:
+    """Send an email via SendGrid's HTTP API, falling back to Resend when
+    SendGrid is unset or refuses the request (an exhausted quota or a revoked
+    key shouldn't silently stop every reset email). Returns False (and logs
+    instead of raising) when nothing could send -- e.g. in local dev without
+    a key set -- so callers can fire-and-forget without every environment
+    needing real email delivery."""
+    if SENDGRID_API_KEY and SENDGRID_FROM:
+        try:
+            if _send_via_sendgrid(to, subject, html):
+                return True
+        except requests.RequestException as exc:
+            logger.error('SendGrid email to %s failed: %s', to, exc)
+    else:
+        logger.warning('SendGrid is not configured; skipping it for email to %s', to)
+    if RESEND_API_KEY:
+        return _send_via_resend(to, subject, html)
+    return False
 
 
 def generate_reset_code() -> str:
